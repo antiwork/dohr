@@ -1,0 +1,25 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "dohr",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-11-27",
+	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	// Only the workers.dev URL for now. Add routes/custom domains at cutover.
+	"workers_dev": true,
+	"preview_urls": false,
+	"observability": {
+		"enabled": true
+	},
+	"vars": {
+		// Must match a redirect URI registered in the Spotify app. Until dohr.com points
+		// at this Worker, a Spotify login started on workers.dev returns to Vercel.
+		"SPOTIFY_REDIRECT_URI": "https://dohr.com/api/spotify/callback"
+	}
+	// Secrets (set with `wrangler secret bulk`): POSTGRES_URL, BLOB_READ_WRITE_TOKEN,
+	// OPENAI_API_KEY, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SLACK_WEBHOOK_URL,
+	// TELEGRAM_API_TOKEN, TELEGRAM_CHAT_ID
+}
