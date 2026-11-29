@@ -1,4 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import type { IncomingMessage } from "http";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -7,7 +8,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const jsonResponse = await handleUpload({
       body,
-      request,
+      // handleUpload detects a Fetch Request via `"credentials" in request`, which is
+      // false on Cloudflare Workers, so pass the headers Node-style instead. Otherwise
+      // it can't read x-vercel-signature on upload-completed callbacks.
+      request: {
+        headers: Object.fromEntries(request.headers),
+      } as unknown as IncomingMessage,
       onBeforeGenerateToken: async () =>
         /* clientPayload */
         {

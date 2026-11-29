@@ -356,20 +356,23 @@ export async function removeEntrance(id: number) {
   }
 }
 
+// SPOTIFY_REDIRECT_URI is set on Cloudflare, where VERCEL_ENV isn't available.
+function spotifyRedirectUri() {
+  if (process.env.SPOTIFY_REDIRECT_URI) return process.env.SPOTIFY_REDIRECT_URI;
+  if (process.env.VERCEL_ENV === "production")
+    return "https://dohr.com/api/spotify/callback";
+  if (process.env.VERCEL_ENV === "preview")
+    return `https://${process.env.VERCEL_URL}/api/spotify/callback`;
+  return "http://localhost:3000/api/spotify/callback";
+}
+
 export async function getSpotifyAuthUrl() {
   const client_id = process.env.SPOTIFY_CLIENT_ID;
   const scope = "user-read-playback-state user-modify-playback-state";
 
   const state = Math.random().toString(36).substring(7);
 
-  let redirect_uri;
-  if (process.env.VERCEL_ENV === "production") {
-    redirect_uri = "https://dohr.com/api/spotify/callback";
-  } else if (process.env.VERCEL_ENV === "preview") {
-    redirect_uri = `https://${process.env.VERCEL_URL}/api/spotify/callback`;
-  } else {
-    redirect_uri = "http://localhost:3000/api/spotify/callback";
-  }
+  const redirect_uri = spotifyRedirectUri();
 
   const authUrl = new URL("https://accounts.spotify.com/authorize");
   authUrl.searchParams.append("response_type", "code");
@@ -385,14 +388,7 @@ export async function exchangeCodeForTokens(code: string) {
   const client_id = process.env.SPOTIFY_CLIENT_ID;
   const client_secret = process.env.SPOTIFY_CLIENT_SECRET;
 
-  let redirect_uri;
-  if (process.env.VERCEL_ENV === "production") {
-    redirect_uri = "https://dohr.com/api/spotify/callback";
-  } else if (process.env.VERCEL_ENV === "preview") {
-    redirect_uri = `https://${process.env.VERCEL_URL}/api/spotify/callback`;
-  } else {
-    redirect_uri = "http://localhost:3000/api/spotify/callback";
-  }
+  const redirect_uri = spotifyRedirectUri();
 
   const response = await fetch("https://accounts.spotify.com/api/token", {
     method: "POST",
