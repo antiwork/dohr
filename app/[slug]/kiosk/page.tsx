@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { Webcam } from "@/components/Webcam";
 import { RegisterUserModal } from "@/components/RegisterUserModal";
-import { upload } from "@vercel/blob/client";
 import { getUsers } from "../../actions";
 
 interface User {
@@ -36,11 +35,18 @@ export default function KioskPage() {
     const file = new File([blob], "captured_photo.jpg", {
       type: "image/jpeg",
     });
-    const newBlob = await upload(file.name, file, {
-      access: "public",
-      handleUploadUrl: "/api/avatar/upload",
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch("/api/avatar/upload", {
+      method: "POST",
+      body: form,
     });
-    setCapturedPhoto(newBlob.url);
+    if (!response.ok) {
+      console.error("Photo upload failed:", await response.text());
+      return;
+    }
+    const { url } = (await response.json()) as { url: string };
+    setCapturedPhoto(url);
     setIsModalOpen(true);
   };
 

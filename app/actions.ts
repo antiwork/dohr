@@ -1,15 +1,21 @@
 "use server";
 
-import { sql } from "@vercel/postgres";
+import { db, utcIso } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import OpenAI from "openai";
 
 export async function getUsers() {
   try {
-    const result = await sql`
-      SELECT id, name, audio_uri, photo_url, track_name FROM users
-    `;
-    return result.rows;
+    const { results } = await db()
+      .prepare("SELECT id, name, audio_uri, photo_url, track_name FROM users")
+      .all<{
+        id: number;
+        name: string;
+        audio_uri: string;
+        photo_url: string;
+        track_name: string;
+      }>();
+    return results;
   } catch (error) {
     console.error("Error fetching users:", error);
     throw new Error("Failed to fetch users");
@@ -18,7 +24,7 @@ export async function getUsers() {
 
 export async function removeUser(userId: number) {
   try {
-    await sql`DELETE FROM users WHERE id = ${userId}`;
+    await db().prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
     revalidatePath("/");
   } catch (error) {
     console.error("Error removing user:", error);
@@ -93,10 +99,12 @@ export async function registerUser(
   track_name: string
 ) {
   try {
-    await sql`
-      INSERT INTO users (name, audio_uri, photo_url, track_name)
-      VALUES (${name}, ${audio_uri}, ${photo_url}, ${track_name})
-    `;
+    await db()
+      .prepare(
+        "INSERT INTO users (name, audio_uri, photo_url, track_name) VALUES (?, ?, ?, ?)"
+      )
+      .bind(name, audio_uri, photo_url, track_name)
+      .run();
 
     revalidatePath("/");
   } catch (error) {
@@ -107,13 +115,12 @@ export async function registerUser(
 
 export async function togglePause() {
   try {
-    const result = await sql`
-      UPDATE systems
-      SET is_paused = NOT is_paused
-      WHERE id = 1
-      RETURNING is_paused
-    `;
-    return result.rows[0].is_paused;
+    const row = await db()
+      .prepare(
+        "UPDATE systems SET is_paused = NOT is_paused WHERE id = 1 RETURNING is_paused"
+      )
+      .first<{ is_paused: number }>();
+    return Boolean(row!.is_paused);
   } catch (error) {
     console.error("Error toggling pause state:", error);
     throw new Error("Failed to toggle pause state");
@@ -122,10 +129,10 @@ export async function togglePause() {
 
 export async function getPauseState() {
   try {
-    const result = await sql`
-      SELECT is_paused FROM systems WHERE id = 1
-    `;
-    return result.rows[0].is_paused;
+    const row = await db()
+      .prepare("SELECT is_paused FROM systems WHERE id = 1")
+      .first<{ is_paused: number }>();
+    return Boolean(row!.is_paused);
   } catch (error) {
     console.error("Error getting pause state:", error);
     throw new Error("Failed to get pause state");
@@ -206,12 +213,14 @@ interface SpotifyArtist {
 
 export async function getEntrances() {
   try {
-    const result = await sql`
-      SELECT id, name, timestamp FROM entrances
-      WHERE timestamp > NOW() - INTERVAL '1 day'
-      ORDER BY timestamp DESC
-    `;
-    return result.rows;
+    const { results } = await db()
+      .prepare(
+        `SELECT id, name, "timestamp" FROM entrances
+         WHERE "timestamp" > datetime('now', '-1 day')
+         ORDER BY "timestamp" DESC`
+      )
+      .all<{ id: number; name: string; timestamp: string }>();
+    return results.map((row) => ({ ...row, timestamp: utcIso(row.timestamp) }));
   } catch (error) {
     console.error("Error fetching entrances:", error);
     throw new Error("Failed to fetch entrances");
@@ -220,15 +229,19 @@ export async function getEntrances() {
 
 export async function registerEntrance(name: string) {
   try {
-    const existingEntry = await sql`
-      SELECT * FROM entrances
-      WHERE name = ${name} AND timestamp > NOW() - INTERVAL '1 day'
-    `;
+    const existingEntry = await db()
+      .prepare(
+        `SELECT id FROM entrances
+         WHERE name = ? AND "timestamp" > datetime('now', '-1 day')`
+      )
+      .bind(name)
+      .first();
 
-    if (existingEntry.rowCount === 0) {
-      await sql`
-        INSERT INTO entrances (name) VALUES (${name})
-      `;
+    if (!existingEntry) {
+      await db()
+        .prepare("INSERT INTO entrances (name) VALUES (?)")
+        .bind(name)
+        .run();
       return true;
     }
 
@@ -239,22 +252,37 @@ export async function registerEntrance(name: string) {
   }
 }
 
+interface SpotifyTokens {
+  spotify_access_token: string | null;
+  spotify_refresh_token: string | null;
+  spotify_token_expiry: number | null;
+  spotify_device_id: string | null;
+}
+
+async function spotifyTokens() {
+  const row = await db()
+    .prepare(
+      `SELECT spotify_access_token, spotify_refresh_token, spotify_token_expiry, spotify_device_id
+       FROM systems WHERE id = 1`
+    )
+    .first<SpotifyTokens>();
+  return row!;
+}
+
 export async function addToQueue(trackUri: string) {
   try {
-    const result = await sql`
-      SELECT spotify_access_token, spotify_refresh_token, spotify_token_expiry, spotify_device_id FROM systems WHERE id = 1
-    `;
-    let accessToken = result.rows[0].spotify_access_token;
-    const refreshToken = result.rows[0].spotify_refresh_token;
-    const tokenExpiry = result.rows[0].spotify_token_expiry;
-    const deviceId = result.rows[0].spotify_device_id;
+    const tokens = await spotifyTokens();
+    let accessToken = tokens.spotify_access_token;
+    const refreshToken = tokens.spotify_refresh_token;
+    const tokenExpiry = tokens.spotify_token_expiry;
+    const deviceId = tokens.spotify_device_id;
 
     if (!accessToken || !refreshToken) {
       throw new Error("No Spotify tokens found");
     }
 
     // Check if the access token is expired and refresh if necessary
-    if (Date.now() > tokenExpiry) {
+    if (Date.now() > (tokenExpiry ?? 0)) {
       const newTokens = await refreshAccessToken(refreshToken);
       accessToken = newTokens.access_token;
     }
@@ -344,10 +372,7 @@ export async function addToQueue(trackUri: string) {
 
 export async function removeEntrance(id: number) {
   try {
-    await sql`
-      DELETE FROM entrances
-      WHERE id = ${id}
-    `;
+    await db().prepare("DELETE FROM entrances WHERE id = ?").bind(id).run();
     revalidatePath("/");
     return true;
   } catch (error) {
@@ -412,13 +437,18 @@ export async function exchangeCodeForTokens(code: string) {
   const data = await response.json();
 
   // Save tokens to the database
-  await sql`
-    UPDATE systems
-    SET spotify_access_token = ${data.access_token},
-        spotify_refresh_token = ${data.refresh_token},
-        spotify_token_expiry = ${Date.now() + data.expires_in * 1000}
-    WHERE id = 1
-  `;
+  await db()
+    .prepare(
+      `UPDATE systems
+       SET spotify_access_token = ?, spotify_refresh_token = ?, spotify_token_expiry = ?
+       WHERE id = 1`
+    )
+    .bind(
+      data.access_token,
+      data.refresh_token,
+      Date.now() + data.expires_in * 1000
+    )
+    .run();
 
   return data;
 }
@@ -448,12 +478,12 @@ export async function refreshAccessToken(refresh_token: string) {
   const data = await response.json();
 
   // Update the access token and expiry in the database
-  await sql`
-    UPDATE systems
-    SET spotify_access_token = ${data.access_token},
-        spotify_token_expiry = ${Date.now() + data.expires_in * 1000}
-    WHERE id = 1
-  `;
+  await db()
+    .prepare(
+      "UPDATE systems SET spotify_access_token = ?, spotify_token_expiry = ? WHERE id = 1"
+    )
+    .bind(data.access_token, Date.now() + data.expires_in * 1000)
+    .run();
 
   return data;
 }
@@ -462,19 +492,17 @@ export async function refreshAccessToken(refresh_token: string) {
 
 export async function getSpotifyDevices() {
   try {
-    const result = await sql`
-      SELECT spotify_access_token, spotify_refresh_token, spotify_token_expiry FROM systems WHERE id = 1
-    `;
-    let accessToken = result.rows[0].spotify_access_token;
-    const refreshToken = result.rows[0].spotify_refresh_token;
-    const tokenExpiry = result.rows[0].spotify_token_expiry;
+    const tokens = await spotifyTokens();
+    let accessToken = tokens.spotify_access_token;
+    const refreshToken = tokens.spotify_refresh_token;
+    const tokenExpiry = tokens.spotify_token_expiry;
 
     if (!accessToken || !refreshToken) {
       throw new Error("No Spotify tokens found");
     }
 
     // Check if the access token is expired and refresh if necessary
-    if (Date.now() > tokenExpiry) {
+    if (Date.now() > (tokenExpiry ?? 0)) {
       const newTokens = await refreshAccessToken(refreshToken);
       accessToken = newTokens.access_token;
     }
@@ -510,19 +538,17 @@ interface SpotifyDevice {
 
 export async function setSpotifyDevice(deviceId: string) {
   try {
-    const result = await sql`
-      SELECT spotify_access_token, spotify_refresh_token, spotify_token_expiry FROM systems WHERE id = 1
-    `;
-    let accessToken = result.rows[0].spotify_access_token;
-    const refreshToken = result.rows[0].spotify_refresh_token;
-    const tokenExpiry = result.rows[0].spotify_token_expiry;
+    const tokens = await spotifyTokens();
+    let accessToken = tokens.spotify_access_token;
+    const refreshToken = tokens.spotify_refresh_token;
+    const tokenExpiry = tokens.spotify_token_expiry;
 
     if (!accessToken || !refreshToken) {
       throw new Error("No Spotify tokens found");
     }
 
     // Check if the access token is expired and refresh if necessary
-    if (Date.now() > tokenExpiry) {
+    if (Date.now() > (tokenExpiry ?? 0)) {
       const newTokens = await refreshAccessToken(refreshToken);
       accessToken = newTokens.access_token;
     }
@@ -541,11 +567,10 @@ export async function setSpotifyDevice(deviceId: string) {
     }
 
     // Update the device ID in the database
-    await sql`
-      UPDATE systems
-      SET spotify_device_id = ${deviceId}
-      WHERE id = 1
-    `;
+    await db()
+      .prepare("UPDATE systems SET spotify_device_id = ? WHERE id = 1")
+      .bind(deviceId)
+      .run();
 
     return true;
   } catch (error) {
@@ -557,11 +582,10 @@ export async function setSpotifyDevice(deviceId: string) {
 // Add this new function at the end of the file
 export async function getSystems() {
   try {
-    const result = await sql`
-      SELECT name, slug FROM systems
-      ORDER BY name ASC
-    `;
-    return result.rows;
+    const { results } = await db()
+      .prepare("SELECT name, slug FROM systems ORDER BY name ASC")
+      .all<{ name: string; slug: string }>();
+    return results;
   } catch (error) {
     console.error("Error fetching systems:", error);
     throw new Error("Failed to fetch systems");
