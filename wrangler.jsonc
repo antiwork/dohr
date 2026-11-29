@@ -17,9 +17,24 @@
 	"vars": {
 		// Must match a redirect URI registered in the Spotify app. Until dohr.com points
 		// at this Worker, a Spotify login started on workers.dev returns to Vercel.
-		"SPOTIFY_REDIRECT_URI": "https://dohr.com/api/spotify/callback"
-	}
-	// Secrets (set with `wrangler secret bulk`): POSTGRES_URL, BLOB_READ_WRITE_TOKEN,
-	// OPENAI_API_KEY, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SLACK_WEBHOOK_URL,
-	// TELEGRAM_API_TOKEN, TELEGRAM_CHAT_ID
+		"SPOTIFY_REDIRECT_URI": "https://dohr.com/api/spotify/callback",
+		// Public custom domain of the FILES bucket; uploaded photo URLs start with it.
+		"FILES_PUBLIC_URL": "https://files.dohr.com"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "dohr",
+			"database_id": "b6c9b0de-727b-414c-a70e-45ca13b1fa66",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "dohr-blob"
+		}
+	]
+	// Secrets (set with `wrangler secret bulk`): OPENAI_API_KEY, SPOTIFY_CLIENT_ID,
+	// SPOTIFY_CLIENT_SECRET, SLACK_WEBHOOK_URL, TELEGRAM_API_TOKEN, TELEGRAM_CHAT_ID
 }

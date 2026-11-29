@@ -1,56 +1,45 @@
-import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import type { IncomingMessage } from "http";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse } from "next/server";
 
+const EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+};
+const MAX_BYTES = 10 * 1024 * 1024;
+
+// Stores a kiosk photo in the public FILES bucket (R2) and returns its URL.
 export async function POST(request: Request): Promise<NextResponse> {
-  const body = (await request.json()) as HandleUploadBody;
-
-  try {
-    const jsonResponse = await handleUpload({
-      body,
-      // handleUpload detects a Fetch Request via `"credentials" in request`, which is
-      // false on Cloudflare Workers, so pass the headers Node-style instead. Otherwise
-      // it can't read x-vercel-signature on upload-completed callbacks.
-      request: {
-        headers: Object.fromEntries(request.headers),
-      } as unknown as IncomingMessage,
-      onBeforeGenerateToken: async () =>
-        /* clientPayload */
-        {
-          // Generate a client token for the browser to upload the file
-          // ⚠️ Authenticate and authorize users before generating the token.
-          // Otherwise, you're allowing anonymous uploads.
-
-          return {
-            allowedContentTypes: ["image/jpeg", "image/png", "image/gif"],
-            tokenPayload: JSON.stringify({
-              // optional, sent to your server on upload completion
-              // you could pass a user id from auth, or a value from clientPayload
-            }),
-          };
-        },
-      onUploadCompleted: async ({ blob, tokenPayload }) => {
-        // Get notified of client upload completion
-        // ⚠️ This will not work on `localhost` websites,
-        // Use ngrok or similar to get the full upload flow
-
-        console.log("blob upload completed", blob, tokenPayload);
-
-        try {
-          // Run any logic after the file upload completed
-          // const { userId } = JSON.parse(tokenPayload);
-          // await db.update({ avatar: blob.url, userId });
-        } catch (error) {
-          throw new Error(`Could not update user: ${error}`);
-        }
-      },
-    });
-
-    return NextResponse.json(jsonResponse);
-  } catch (error) {
+  if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
+    // The previous Vercel Blob client posted JSON here for an upload token. A kiosk
+    // still running that page has to be reloaded to get the new upload code.
     return NextResponse.json(
-      { error: (error as Error).message },
-      { status: 400 } // The webhook will retry 5 times waiting for a 200
+      { error: "Uploads changed. Reload the page and try again." },
+      { status: 410 }
     );
   }
+
+  const file = (await request.formData()).get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Missing file" }, { status: 400 });
+  }
+  const extension = EXTENSIONS[file.type];
+  if (!extension) {
+    return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
+  }
+  if (file.size > MAX_BYTES) {
+    return NextResponse.json({ error: "File too large" }, { status: 413 });
+  }
+
+  const { env } = getCloudflareContext();
+  const base = file.name.replace(/\.[^.]*$/, "").replace(/[^\w-]+/g, "_") || "photo";
+  const key = `${base}-${crypto.randomUUID()}.${extension}`;
+  await env.FILES.put(key, await file.arrayBuffer(), {
+    httpMetadata: {
+      contentType: file.type,
+      cacheControl: "public, max-age=31536000, s-maxage=300",
+    },
+  });
+
+  return NextResponse.json({ url: `${env.FILES_PUBLIC_URL}/${key}` });
 }
