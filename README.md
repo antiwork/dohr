@@ -4,49 +4,15 @@
 
 ```bash
 npm i
-vercel env pull .env.development.local
-npm run dev
+cp .env.sample .dev.vars # then fill in the keys
+npx wrangler d1 migrations apply dohr --local
+npx wrangler d1 execute dohr --local --command "INSERT INTO systems (id, is_paused, name, slug) VALUES (1, 0, 'Antiwork', 'antiwork')"
+npm run preview
 ```
 
-## Setting up database
+Dohr runs on Cloudflare Workers with a D1 database. `npm run preview` builds the app and runs it on this machine at http://localhost:8787, with its own local database. The tables are in `migrations/`.
 
-```
-CREATE TABLE IF NOT EXISTS users (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    audio_uri TEXT NOT NULL,
-    photo_url TEXT NOT NULL,
-    track_name TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS systems (
-    id SERIAL PRIMARY KEY,
-    is_paused BOOLEAN NOT NULL,
-    spotify_access_token TEXT,
-    spotify_refresh_token TEXT,
-    spotify_token_expiry BIGINT,
-    spotify_device_id TEXT,
-    name TEXT,
-    slug TEXT,
-    pin TEXT
-);
-
-INSERT INTO systems (id, is_paused, name, slug, pin) VALUES (1, false, "Antiwork", "antiwork", 0825) ON CONFLICT (id) DO NOTHING;
-
-CREATE TABLE IF NOT EXISTS entrances (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-Resetting database:
-
-```
-DROP TABLE IF EXISTS users
-DROP TABLE IF EXISTS system
-DROP TABLE IF EXISTS entrances
-```
+To start again with an empty local database, delete `.wrangler/state` and repeat the two `d1` commands.
 
 # Raspberry Pi Camera as Webcam Setup Guide
 
