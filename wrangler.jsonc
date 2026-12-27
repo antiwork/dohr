@@ -15,8 +15,7 @@
 		"enabled": true
 	},
 	"vars": {
-		// Must match a redirect URI registered in the Spotify app. Until dohr.com points
-		// at this Worker, a Spotify login started on workers.dev returns to Vercel.
+		// Must match a redirect URI registered in the Spotify app.
 		"SPOTIFY_REDIRECT_URI": "https://dohr.com/api/spotify/callback",
 		// Public custom domain of the FILES bucket; uploaded photo URLs start with it.
 		"FILES_PUBLIC_URL": "https://files.dohr.com"

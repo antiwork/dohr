@@ -381,14 +381,12 @@ export async function removeEntrance(id: number) {
   }
 }
 
-// SPOTIFY_REDIRECT_URI is set on Cloudflare, where VERCEL_ENV isn't available.
+// SPOTIFY_REDIRECT_URI is set in wrangler.jsonc.
 function spotifyRedirectUri() {
-  if (process.env.SPOTIFY_REDIRECT_URI) return process.env.SPOTIFY_REDIRECT_URI;
-  if (process.env.VERCEL_ENV === "production")
-    return "https://dohr.com/api/spotify/callback";
-  if (process.env.VERCEL_ENV === "preview")
-    return `https://${process.env.VERCEL_URL}/api/spotify/callback`;
-  return "http://localhost:3000/api/spotify/callback";
+  return (
+    process.env.SPOTIFY_REDIRECT_URI ||
+    "http://localhost:3000/api/spotify/callback"
+  );
 }
 
 export async function getSpotifyAuthUrl() {
